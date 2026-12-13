@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -177,6 +178,25 @@ class DesktopPlatform : Platform {
                         ) { Text("Ativar") }
                     }
                 }
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SettingRow(
+                    "Programa padrão para compactados",
+                    if (Paths.appExe == null) {
+                        "Disponível na versão instalada do Zipt."
+                    } else {
+                        "Abre .zip, .rar, .7z, .tar, .gz, .tgz, .cab, .bz2 e .xz com dois cliques. O Windows pede para você confirmar os formatos."
+                    },
+                ) {
+                    FilledTonalButton(
+                        enabled = Paths.appExe != null,
+                        onClick = {
+                            val exe = Paths.appExe ?: return@FilledTonalButton
+                            FileAssociations.register(exe)
+                                .onSuccess { FileAssociations.openDefaultAppsSettings() }
+                                .onFailure { state.message("Falha ao registrar: ${it.message}", long = true) }
+                        },
+                    ) { Text("Tornar padrão") }
+                }
             }
         }
     }
@@ -223,7 +243,7 @@ fun main(args: Array<String>) {
     val history = HistoryStore(File(Paths.dataDir, "history.tsv"))
     val icon = BitmapPainter(ImageIO.read(DesktopPlatform::class.java.getResourceAsStream("/zipt.png")).toComposeImageBitmap())
     val platform = DesktopPlatform()
-    if (Paths.isWindows) Thread { runCatching { ExplorerMenu.autoRegister() } }.apply { isDaemon = true }.start()
+    if (Paths.isWindows) Thread { runCatching { FileAssociations.ensureRegistered() }; runCatching { ExplorerMenu.autoRegister() } }.apply { isDaemon = true }.start()
     // Restos de atualizações anteriores.
     runCatching { platform.updateDir.listFiles()?.forEach { it.delete() } }
 

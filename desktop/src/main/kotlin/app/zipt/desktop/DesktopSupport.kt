@@ -108,9 +108,9 @@ object ExplorerMenu {
         runCatching { marker.writeText(exe) }
     }
 
-    private fun regString(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    internal fun regString(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-    private fun importReg(content: String) {
+    internal fun importReg(content: String) {
         val file = File.createTempFile("zipt-menu", ".reg")
         try {
             // UTF-16 LE com BOM: o formato que o reg.exe lê com acentos.
@@ -163,5 +163,77 @@ object ExplorerMenu {
         val p = ProcessBuilder(listOf("reg") + args).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         if (p.waitFor() != 0) error(out.trim())
+    }
+}
+
+/**
+ * Registra o Zipt como programa para os formatos suportados (usuário atual, sem admin):
+ * aparece em "Abrir com" e em Configurações > Aplicativos padrão. O Windows não deixa um app
+ * se tornar padrão sozinho: o usuário confirma em "Abrir com > Sempre" ou nos Apps padrão.
+ */
+object FileAssociations {
+    private const val APP = "Zipt"
+    private val types = linkedMapOf(
+        "zip" to "Arquivo ZIP", "7z" to "Arquivo 7-Zip", "rar" to "Arquivo RAR",
+        "tar" to "Arquivo TAR", "gz" to "Arquivo GZIP", "tgz" to "Arquivo TAR.GZ",
+        "cab" to "Arquivo CAB", "bz2" to "Arquivo BZIP2", "xz" to "Arquivo XZ",
+        "tbz2" to "Arquivo TAR.BZ2", "txz" to "Arquivo TAR.XZ",
+    )
+
+    private val marker get() = File(Paths.dataDir, "file-associations.txt")
+
+    /** Registra na primeira execução e sempre que o caminho do .exe mudar (atualização, portátil movido). */
+    fun ensureRegistered() {
+        val exe = Paths.appExe ?: return
+        if (runCatching { marker.readText().trim() }.getOrNull() == exe) return
+        register(exe).onSuccess { runCatching { marker.writeText(exe) } }
+    }
+
+    fun register(exe: String): Result<Unit> = runCatching {
+        val r = ExplorerMenu
+        val icon = "\"$exe\",0"
+        val open = "\"$exe\" \"%1\""
+        val sb = StringBuilder("Windows Registry Editor Version 5.00\r\n\r\n")
+        fun key(path: String, vararg values: Pair<String, String>) {
+            sb.append("[HKEY_CURRENT_USER\\Software\\$path]\r\n")
+            values.forEach { (name, value) -> sb.append(if (name == "@") "@" else r.regString(name)).append('=').append(r.regString(value)).append("\r\n") }
+            sb.append("\r\n")
+        }
+        // Aplicativo em "Abrir com".
+        key("Classes\\Applications\\Zipt.exe", "FriendlyAppName" to APP)
+        key("Classes\\Applications\\Zipt.exe\\DefaultIcon", "@" to icon)
+        key("Classes\\Applications\\Zipt.exe\\shell\\open\\command", "@" to open)
+        key("Classes\\Applications\\Zipt.exe\\SupportedTypes", *types.keys.map { ".$it" to "" }.toTypedArray())
+        // Um ProgID por formato, ligado à extensão por OpenWithProgids (não rouba o padrão atual).
+        for ((ext, label) in types) {
+            val progId = "Zipt.$ext"
+            key("Classes\\$progId", "@" to "$label (Zipt)", "FriendlyTypeName" to label)
+            key("Classes\\$progId\\DefaultIcon", "@" to icon)
+            key("Classes\\$progId\\shell\\open", "FriendlyAppName" to APP)
+            key("Classes\\$progId\\shell\\open\\command", "@" to open)
+            key("Classes\\.$ext\\OpenWithProgids", progId to "")
+        }
+        // Capacidades: lista o Zipt em Configurações > Aplicativos > Aplicativos padrão.
+        key(
+            "Zipt\\Capabilities",
+            "ApplicationName" to APP,
+            "ApplicationDescription" to "Compactador e descompactador de arquivos",
+            "ApplicationIcon" to icon,
+        )
+        key("Zipt\\Capabilities\\FileAssociations", *types.keys.map { ".$it" to "Zipt.$it" }.toTypedArray())
+        key("RegisteredApplications", APP to "Software\\Zipt\\Capabilities")
+        r.importReg(sb.toString())
+        notifyShell()
+    }
+
+    /** Abre a página do Zipt em Aplicativos padrão para o usuário escolher os formatos. */
+    fun openDefaultAppsSettings() {
+        val uri = "ms-settings:defaultapps?registeredAppUser=$APP"
+        runCatching { ProcessBuilder("cmd", "/c", "start", "", uri).start() }
+    }
+
+    /** Pede ao Explorer para recarregar as associações (SHChangeNotify via ie4uinit). */
+    private fun notifyShell() {
+        runCatching { ProcessBuilder("ie4uinit.exe", "-show").start().waitFor() }
     }
 }
