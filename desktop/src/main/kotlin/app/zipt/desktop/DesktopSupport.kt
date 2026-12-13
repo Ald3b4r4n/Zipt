@@ -73,16 +73,24 @@ class SingleInstance(private val port: Int = 47_517) {
 }
 
 /**
- * Itens do menu de contexto do Explorador (usuário atual, sem admin):
- * "Compactar com Zipt" em arquivos e pastas; "Extrair aqui" e "Abrir com Zipt" nos compactados.
+ * Submenu "Zipt" no menu de contexto clássico do Explorador (usuário atual, sem admin).
+ * Nos compactados: abrir, extrair aqui, extrair em pasta, extrair para…, testar.
+ * Em qualquer arquivo ou pasta: compactar com opções, direto em ZIP ou 7Z.
  */
 object ExplorerMenu {
     private const val CLASSES = "HKCU\\Software\\Classes"
-    private val archiveExts = listOf("zip", "7z", "rar", "tar", "gz", "tgz", "cab", "bz2", "xz")
+    private val archiveExts = listOf("zip", "7z", "rar", "tar", "gz", "tgz", "cab", "bz2", "xz", "tbz2", "txz")
 
     fun isRegistered(): Boolean = runCatching {
-        ProcessBuilder("reg", "query", "$CLASSES\\*\\shell\\ZiptCompress").redirectErrorStream(true).start().waitFor() == 0
+        ProcessBuilder("reg", "query", "$CLASSES\\Directory\\shell\\Zipt").redirectErrorStream(true).start().waitFor() == 0
     }.getOrDefault(false)
+
+    /** Chaves de versões anteriores e as atuais (relativas a HKCU\Software\Classes). */
+    private fun allKeys(): List<String> =
+        listOf("*\\shell\\ZiptCompress", "Directory\\shell\\ZiptCompress", "*\\shell\\Zipt", "Directory\\shell\\Zipt") +
+            archiveExts.flatMap { listOf("SystemFileAssociations\\.$it\\shell\\ZiptExtractHere", "SystemFileAssociations\\.$it\\shell\\ZiptOpen", "SystemFileAssociations\\.$it\\shell\\Zipt") }
+
+    private class Item(val id: String, val label: String, val args: String, val separatorBefore: Boolean = false)
 
     fun register(): Result<Unit> = runCatching {
         val exe = Paths.appExe ?: error("Disponível apenas na versão instalada")
@@ -90,22 +98,42 @@ object ExplorerMenu {
         // argumentos que já contêm aspas, como "C:\...\Zipt.exe" --compress "%1".
         val icon = "\"$exe\",0"
         val sb = StringBuilder("Windows Registry Editor Version 5.00\r\n\r\n")
-        fun key(path: String, title: String, command: String) {
-            sb.append("[HKEY_CURRENT_USER\\Software\\Classes\\$path]\r\n")
-            sb.append("@=${regString(title)}\r\n\"Icon\"=${regString(icon)}\r\n\r\n")
-            sb.append("[HKEY_CURRENT_USER\\Software\\Classes\\$path\\command]\r\n")
-            sb.append("@=${regString(command)}\r\n\r\n")
+        allKeys().forEach { sb.append("[-HKEY_CURRENT_USER\\Software\\Classes\\$it]\r\n\r\n") }
+
+        fun menu(path: String, items: List<Item>, appliesTo: String? = null) {
+            val root = "HKEY_CURRENT_USER\\Software\\Classes\\$path"
+            sb.append("[$root]\r\n\"MUIVerb\"=${regString("Zipt")}\r\n\"Icon\"=${regString(icon)}\r\n\"SubCommands\"=\"\"\r\n")
+            appliesTo?.let { sb.append("\"AppliesTo\"=${regString(it)}\r\n") }
+            sb.append("\r\n")
+            items.forEachIndexed { i, item ->
+                val key = "$root\\shell\\%02d%s".format(i + 1, item.id)
+                sb.append("[$key]\r\n\"MUIVerb\"=${regString(item.label)}\r\n")
+                if (item.separatorBefore) sb.append("\"CommandFlags\"=dword:00000020\r\n")
+                sb.append("\r\n[$key\\command]\r\n@=${regString("\"$exe\" ${item.args} \"%1\"".replace("  ", " "))}\r\n\r\n")
+            }
         }
-        for (base in listOf("*", "Directory")) {
-            key("$base\\shell\\ZiptCompress", "Compactar com Zipt", "\"$exe\" --compress \"%1\"")
-        }
-        for (ext in archiveExts) {
-            key("SystemFileAssociations\\.$ext\\shell\\ZiptExtractHere", "Extrair aqui com Zipt", "\"$exe\" --extract-here \"%1\"")
-            key("SystemFileAssociations\\.$ext\\shell\\ZiptOpen", "Abrir com Zipt", "\"$exe\" \"%1\"")
-        }
+
+        val compressItems = listOf(
+            Item("compress", "Compactar com Zipt…", "--compress"),
+            Item("zip", "Compactar em ZIP", "--zip"),
+            Item("7z", "Compactar em 7Z", "--7z"),
+        )
+        val archiveItems = listOf(
+            Item("open", "Abrir com Zipt", ""),
+            Item("here", "Extrair aqui", "--extract-here"),
+            Item("folder", "Extrair em pasta com o mesmo nome", "--extract-folder"),
+            Item("to", "Extrair para…", "--extract-to"),
+            Item("test", "Testar integridade", "--test"),
+            Item("compress", "Compactar com Zipt…", "--compress", separatorBefore = true),
+        )
+        // Nos compactados o submenu de extração substitui o genérico.
+        val notArchive = archiveExts.joinToString(" OR ") { "System.FileExtension:=.$it" }.let { "NOT ($it)" }
+        menu("*\\shell\\Zipt", compressItems, appliesTo = notArchive)
+        menu("Directory\\shell\\Zipt", compressItems)
+        archiveExts.forEach { menu("SystemFileAssociations\\.$it\\shell\\Zipt", archiveItems) }
         importReg(sb.toString())
         runCatching { createSendTo(exe) }
-        runCatching { marker.writeText(exe) }
+        runCatching { marker.writeText(MENU_VERSION + exe) }
     }
 
     internal fun regString(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -147,17 +175,17 @@ object ExplorerMenu {
     fun autoRegister() {
         val exe = Paths.appExe ?: return
         val state = runCatching { marker.readText().trim() }.getOrDefault("")
-        if (state == "off" || state == exe) return
-        register().onSuccess { runCatching { marker.writeText(exe) } }
+        if (state == "off" || state == MENU_VERSION + exe) return
+        register()
     }
 
     fun unregister(): Result<Unit> = runCatching {
         runCatching { sendToLink?.delete() }
         runCatching { marker.writeText("off") }
-        val keys = listOf("$CLASSES\\*\\shell\\ZiptCompress", "$CLASSES\\Directory\\shell\\ZiptCompress") +
-            archiveExts.flatMap { listOf("$CLASSES\\SystemFileAssociations\\.$it\\shell\\ZiptExtractHere", "$CLASSES\\SystemFileAssociations\\.$it\\shell\\ZiptOpen") }
-        keys.forEach { runCatching { reg("delete", it, "/f") } }
+        importReg("Windows Registry Editor Version 5.00\r\n\r\n" + allKeys().joinToString("") { "[-HKEY_CURRENT_USER\\Software\\Classes\\$it]\r\n\r\n" })
     }
+
+    private const val MENU_VERSION = "v2|"
 
     private fun reg(vararg args: String) {
         val p = ProcessBuilder(listOf("reg") + args).redirectErrorStream(true).start()
@@ -235,5 +263,98 @@ object FileAssociations {
     /** Pede ao Explorer para recarregar as associações (SHChangeNotify via ie4uinit). */
     private fun notifyShell() {
         runCatching { ProcessBuilder("ie4uinit.exe", "-show").start().waitFor() }
+    }
+}
+
+/**
+ * Item "Extrair com Zipt" / "Compactar com Zipt" no menu novo do Windows 11 (sem "Mostrar mais
+ * opções"). O Windows só aceita ali apps com identidade de pacote: registramos um MSIX esparso
+ * (só o manifesto, apontando para a pasta do Zipt) com a DLL winshell/ZiptShell.cpp.
+ * O MSIX é assinado com certificado próprio; o Windows precisa confiar nele, o que pede
+ * administrador uma única vez por computador.
+ */
+object Win11Menu {
+    private const val PACKAGE = "Zipt.ExplorerMenu"
+    private val resources: File? get() = System.getProperty("compose.application.resources.dir")?.let(::File)
+    private val msix get() = resources?.let { File(it, "Zipt-ExplorerMenu.msix") }
+    private val cer get() = resources?.let { File(it, "zipt-shell.cer") }
+    private val marker get() = File(Paths.dataDir, "win11-menu.txt")
+
+    /** Pasta do Zipt.exe, que é a "ExternalLocation" do pacote. */
+    private val appRoot: File? get() = Paths.appExe?.let { File(it).parentFile }
+
+    val isWindows11: Boolean by lazy {
+        Paths.isWindows && runCatching {
+            val p = ProcessBuilder("reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "/v", "CurrentBuildNumber")
+                .redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+            Regex("REG_SZ\\s+(\\d+)").find(out)!!.groupValues[1].toInt() >= 22000
+        }.getOrDefault(false)
+    }
+
+    val available: Boolean get() = isWindows11 && appRoot != null && msix?.isFile == true && cer?.isFile == true
+
+    private val thumbprint: String? by lazy {
+        cer?.takeIf { it.isFile }?.let { f ->
+            java.security.MessageDigest.getInstance("SHA-1").digest(f.readBytes()).joinToString("") { "%02X".format(it) }
+        }
+    }
+
+    private fun q(v: String) = "'" + v.replace("'", "''") + "'"
+
+    private fun powershell(script: String): Pair<Int, String> {
+        val p = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+            .redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader(Charsets.UTF_8).readText()
+        return p.waitFor() to out.trim()
+    }
+
+    fun isInstalled(): Boolean =
+        powershell("if (Get-AppxPackage -Name $PACKAGE) { 'sim' }").second.contains("sim")
+
+    // Reinstalar/atualizar o Zipt recria a pasta e o pacote perde o acesso a ela (E_ACCESSDENIED):
+    // por isso remove e registra de novo, em vez de só atualizar.
+    private fun addPackageScript(): String =
+        "Get-AppxPackage -Name $PACKAGE | Remove-AppxPackage -ErrorAction SilentlyContinue; " +
+            "Add-AppxPackage -Path ${q(msix!!.path)} -ExternalLocation ${q(appRoot!!.path)} -ForceUpdateFromAnyVersion -ErrorAction Stop"
+
+    /** Muda a cada instalação (versão, pasta e data do Zipt.exe). */
+    private fun stamp() = "${BuildInfo.VERSION}|${appRoot?.path}|${Paths.appExe?.let { File(it).lastModified() }}"
+
+    /**
+     * Confia no certificado (UAC, só se ainda não confiar) e registra o pacote.
+     * Bloqueia até terminar: chame fora da thread da interface.
+     */
+    fun enable(): Result<Unit> = runCatching {
+        check(available) { "Disponível na versão instalada do Zipt no Windows 11." }
+        val store = "Cert:\\LocalMachine\\TrustedPeople\\$thumbprint"
+        val importCmd = "Import-Certificate -FilePath ${q(cer!!.path)} -CertStoreLocation Cert:\\LocalMachine\\TrustedPeople"
+        val script = buildString {
+            append("\$ErrorActionPreference='Stop';")
+            append("if (-not (Test-Path ${q(store)})) {")
+            append(" try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',${q(importCmd)} } catch { };")
+            append(" if (-not (Test-Path ${q(store)})) { Write-Output 'CERT_NEGADO'; exit 2 } };")
+            append(addPackageScript())
+        }
+        val (code, out) = powershell(script)
+        when {
+            "CERT_NEGADO" in out -> error("É preciso permitir (administrador) para o Windows confiar no Zipt.")
+            code != 0 -> error(out.lines().firstOrNull { it.isNotBlank() } ?: "código $code")
+        }
+        marker.writeText(stamp())
+    }
+
+    fun disable(): Result<Unit> = runCatching {
+        powershell("Get-AppxPackage -Name $PACKAGE | Remove-AppxPackage")
+        marker.delete()
+    }
+
+    /** Depois de uma atualização (ou de mover o portátil), registra a nova versão sem pedir nada. */
+    fun refreshIfEnabled() {
+        if (!available || !marker.isFile) return
+        if (runCatching { marker.readText() }.getOrNull() == stamp()) return
+        val (code, _) = powershell(addPackageScript())
+        if (code == 0) marker.writeText(stamp())
     }
 }

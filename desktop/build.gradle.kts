@@ -49,6 +49,8 @@ compose.desktop {
         jvmArgs += listOf("-Xms64m", "-Xmx1024m", "-Dfile.encoding=UTF-8", "-Dsun.stdout.encoding=UTF-8")
 
         nativeDistributions {
+            // DLL + MSIX do menu do Windows 11, gerados por scripts/build-winshell.ps1.
+            appResourcesRootDir.set(layout.buildDirectory.dir("appresources"))
             targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Zipt"
             packageVersion = ziptVersion

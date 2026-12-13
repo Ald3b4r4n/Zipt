@@ -60,6 +60,7 @@ import javax.swing.UIManager
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Arquivo ou pasta do disco a compactar. */
@@ -152,12 +153,12 @@ class DesktopPlatform : Platform {
             SectionTitle("Integração com o Windows")
             ZiptCard(Modifier.fillMaxWidth()) {
                 SettingRow(
-                    "Menu de contexto do Explorador",
+                    "Menu de contexto clássico",
                     when {
                         Paths.appExe == null -> "Disponível na versão instalada do Zipt."
-                        registered -> "Ativo: \"Compactar com Zipt\", \"Extrair aqui\", \"Abrir com Zipt\" e \"Enviar para > Zipt\" no botão direito. " +
-                            "No Windows 11 eles ficam em \"Mostrar mais opções\" (Shift+F10). O painel \"Compartilhar\" do Windows só aceita apps da Microsoft Store."
-                        else -> "Adiciona \"Compactar com Zipt\", \"Extrair aqui\" e \"Enviar para > Zipt\" ao botão direito do mouse."
+                        registered -> "Ativo: submenu \"Zipt\" (extrair aqui, extrair em pasta, compactar em ZIP/7Z…) e \"Enviar para > Zipt\". " +
+                            "No Windows 11 ele fica em \"Mostrar mais opções\" (Shift+F10)."
+                        else -> "Adiciona o submenu \"Zipt\" e \"Enviar para > Zipt\" ao botão direito do mouse."
                     },
                 ) {
                     if (registered) {
@@ -197,6 +198,10 @@ class DesktopPlatform : Platform {
                         },
                     ) { Text("Tornar padrão") }
                 }
+                if (Win11Menu.isWindows11) {
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Win11MenuRow(state)
+                }
             }
         }
     }
@@ -212,20 +217,45 @@ private fun dispatch(state: AppState, args: List<String>) {
         val a = raw.trim().removeSurrounding("\"")
         when (a) {
             "--show" -> Unit
-            "--compress" -> mode = "compress"
-            "--extract-here" -> mode = "extract-here"
-            else -> File(a).takeIf { it.exists() }?.let { files += it }
+            "--compress", "--extract-here", "--extract-folder", "--extract-to", "--test", "--zip", "--7z" -> mode = a.removePrefix("--")
+            else -> File(a).takeIf { it.exists() }?.let { files += it.absoluteFile }
         }
     }
     if (files.isEmpty()) return
     val single = files.singleOrNull()
     val isArchive = single != null && single.isFile && runCatching { ArchiveFormat.detect(single) }.getOrNull() != null
+    val parent = files.first().parent
     when {
-        mode == "extract-here" && single != null -> state.openArchive(pickedFromFile(single)) { state.extract(targetDir = single.absoluteFile.parent) }
+        mode == "extract-here" && single != null -> state.openArchive(pickedFromFile(single)) { state.extract(targetDir = parent, subfolder = false) }
+        mode == "extract-folder" && single != null -> state.openArchive(pickedFromFile(single)) { state.extract(targetDir = parent, subfolder = true) }
+        mode == "extract-to" && single != null -> state.openArchive(pickedFromFile(single)) { state.extractTo() }
+        mode == "test" && single != null -> state.openArchive(pickedFromFile(single)) { state.testArchive() }
+        mode == "zip" -> state.quickCompress(files.map(::FileInput), ArchiveFormat.ZIP, parent)
+        mode == "7z" -> state.quickCompress(files.map(::FileInput), ArchiveFormat.SEVEN_Z, parent)
         // Na tela de compactação, um .zip arrastado entra na lista em vez de abrir.
         mode == "open" && isArchive && !(state.screen == Screen.COMPRESS && state.archive == null) -> state.openArchive(pickedFromFile(single!!))
         else -> state.addCompressInputs(files.map(::FileInput))
     }
+}
+
+/**
+ * O menu clássico do Explorer abre um processo por item selecionado; junta os pedidos
+ * de "compactar direto" que chegam em sequência para gerar um único arquivo.
+ */
+private suspend fun nextBatch(first: List<String>): List<List<String>> {
+    val quick = first.any { it == "--zip" || it == "--7z" }
+    if (!quick) return listOf(first)
+    val merged = first.toMutableList()
+    val others = mutableListOf<List<String>>()
+    while (true) {
+        val next = kotlinx.coroutines.withTimeoutOrNull(900) { incoming.receive() } ?: break
+        if (next.firstOrNull { it.startsWith("--") } == first.firstOrNull { it.startsWith("--") }) {
+            merged += next.filterNot { it.startsWith("--") }
+        } else {
+            others += next
+        }
+    }
+    return listOf(merged) + others
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -243,7 +273,7 @@ fun main(args: Array<String>) {
     val history = HistoryStore(File(Paths.dataDir, "history.tsv"))
     val icon = BitmapPainter(ImageIO.read(DesktopPlatform::class.java.getResourceAsStream("/zipt.png")).toComposeImageBitmap())
     val platform = DesktopPlatform()
-    if (Paths.isWindows) Thread { runCatching { FileAssociations.ensureRegistered() }; runCatching { ExplorerMenu.autoRegister() } }.apply { isDaemon = true }.start()
+    if (Paths.isWindows) Thread { runCatching { FileAssociations.ensureRegistered() }; runCatching { ExplorerMenu.autoRegister() }; runCatching { Win11Menu.refreshIfEnabled() } }.apply { isDaemon = true }.start()
     // Restos de atualizações anteriores.
     runCatching { platform.updateDir.listFiles()?.forEach { it.delete() } }
 
@@ -261,8 +291,8 @@ fun main(args: Array<String>) {
 
         LaunchedEffect(Unit) {
             instance.listen { incoming.trySend(it) }
-            for (batch in incoming) {
-                runCatching { dispatch(state, batch) }
+            for (first in incoming) {
+                for (batch in nextBatch(first)) runCatching { dispatch(state, batch) }
                 SwingUtilities.invokeLater {
                     platform.frame?.let { f ->
                         if (f.state == Frame.ICONIFIED) f.state = Frame.NORMAL
@@ -296,6 +326,45 @@ fun main(args: Array<String>) {
             Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)) {
                 ZiptApp(state)
             }
+        }
+    }
+}
+
+@Composable
+private fun Win11MenuRow(state: AppState) {
+    var installed by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { installed = kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { Win11Menu.isInstalled() }.getOrDefault(false) } }
+    val scope = rememberCoroutineScope()
+    SettingRow(
+        "Menu do Windows 11",
+        when {
+            !Win11Menu.available -> "Disponível na versão instalada do Zipt."
+            installed == true -> "Ativo: \"Extrair com Zipt\" e \"Compactar com Zipt\" direto no botão direito, sem \"Mostrar mais opções\"."
+            else -> "Coloca \"Extrair com Zipt\" e \"Compactar com Zipt\" no menu principal. Na primeira vez o Windows pede permissão de administrador para confiar no Zipt."
+        },
+    ) {
+        if (installed == true) {
+            OutlinedButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { Win11Menu.disable() }
+                    installed = kotlinx.coroutines.withContext(Dispatchers.IO) { Win11Menu.isInstalled() }
+                    busy = false
+                    state.message("Removido do menu do Windows 11")
+                }
+            }) { Text("Remover") }
+        } else {
+            FilledTonalButton(enabled = !busy && installed != null && Win11Menu.available, onClick = {
+                busy = true
+                scope.launch {
+                    val r = kotlinx.coroutines.withContext(Dispatchers.IO) { Win11Menu.enable() }
+                    installed = kotlinx.coroutines.withContext(Dispatchers.IO) { Win11Menu.isInstalled() }
+                    busy = false
+                    r.onSuccess { state.message("Pronto: clique com o botão direito em um arquivo", long = true) }
+                        .onFailure { state.message("Não foi possível ativar: ${it.message}", long = true) }
+                }
+            }) { Text(if (busy) "Ativando…" else "Ativar") }
         }
     }
 }

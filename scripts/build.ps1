@@ -26,7 +26,14 @@ Write-Host "==> Zipt $Version" -ForegroundColor Cyan
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 New-Item -ItemType Directory dist | Out-Null
 
+# Começa limpo: o empacotamento do Compose reaproveitaria imagens antigas do app.
+$residue = @('.gradle', '.kotlin', 'build', 'core\build', 'desktop\build', 'android\build', 'android\.cxx', 'core\.kotlin', 'desktop\.kotlin', 'android\.kotlin')
+foreach ($r in $residue) { if (Test-Path $r) { Remove-Item $r -Recurse -Force } }
+
 try {
+    # Menu do Windows 11 (DLL + MSIX assinado), embutido nos pacotes do Windows.
+    & (Join-Path $PSScriptRoot 'build-winshell.ps1') -Version $Version
+
     $gradleArgs = @("-Pzipt.version=$Version", '--console=plain', '--no-configuration-cache')
     & .\gradlew.bat @gradleArgs :core:test :android:assembleRelease :desktop:packageExe :desktop:packageMsi :desktop:createDistributable
     if ($LASTEXITCODE -ne 0) { throw 'Falha na build do Gradle.' }
@@ -45,7 +52,6 @@ try {
 finally {
     # Limpeza: para os daemons e remove todo resíduo de build do projeto (mesmo se a build falhar).
     & .\gradlew.bat --stop | Out-Null
-    $residue = @('.gradle', '.kotlin', 'build', 'core\build', 'desktop\build', 'android\build', 'android\.cxx', 'core\.kotlin', 'desktop\.kotlin', 'android\.kotlin')
     foreach ($r in $residue) { if (Test-Path $r) { Remove-Item $r -Recurse -Force } }
     Get-ChildItem -Recurse -Include 'hs_err_pid*.log', 'replay_pid*.log' -File | Remove-Item -Force
 }

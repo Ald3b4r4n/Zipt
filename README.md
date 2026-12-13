@@ -45,7 +45,11 @@ O formato é detectado pelo conteúdo, não só pela extensão.
 - **Interface responsiva**: barra inferior no celular, trilho lateral em telas médias e painel de detalhes em telas largas. Tema escuro, claro ou do sistema.
 - **Atualização automática** pelo GitHub Releases: avisa quando há versão nova, baixa, confere o SHA-256 (e, no Android, pacote e assinatura) e abre o instalador.
 - Tela **Sobre** com o desenvolvedor e os links do projeto.
-- **Windows**: aparece em "Abrir com" e em Aplicativos padrão para todos os formatos suportados (botão "Tornar padrão" em Ajustes), instalador, arrastar e soltar, instância única e integração com o Explorer ativada na primeira execução: "Compactar com Zipt", "Extrair aqui com Zipt", "Abrir com Zipt" e "Enviar para > Zipt (compactar)". No Windows 11 esses itens ficam em **Mostrar mais opções** (Shift+F10). O painel *Compartilhar* do Windows só lista apps da Microsoft Store (MSIX), por isso o Zipt não aparece nele.
+- **Windows**:
+  - **menu do Windows 11** (sem "Mostrar mais opções"): "Extrair com Zipt" nos compactados (extrair aqui, extrair para "pasta\\", extrair para…, abrir, testar) e "Compactar com Zipt" nos demais itens (direto em ZIP/7Z ou com opções). Ative em Ajustes > Integração com o Windows; na primeira vez o Windows pede administrador para confiar no certificado do Zipt;
+  - submenu "Zipt" no menu clássico e "Enviar para > Zipt (compactar)", ativados na primeira execução;
+  - aparece em "Abrir com" e em Aplicativos padrão para todos os formatos suportados (botão "Tornar padrão");
+  - instalador, arrastar e soltar e instância única.
 - **Android**: abre arquivos vindos de outros apps, recebe "Compartilhar com Zipt" para compactar, tarefas longas seguem em segundo plano com progresso na notificação.
 
 <p align="center">
@@ -100,6 +104,8 @@ Não é preciso Android Studio nem emulador: tudo é feito pelo Gradle.
 .\gradlew.bat :desktop:packageExe
 ```
 
+Os pacotes do Windows embutem a extensão do menu do Windows 11 (`winshell/`): uma DLL C++ compilada com [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) e um pacote MSIX esparso assinado (Windows SDK). O `build.ps1` chama `scripts/build-winshell.ps1`, que procura o llvm-mingw em `D:\Tools` ou na variável `ZIPT_LLVM_MINGW`.
+
 O APK de release é assinado com a chave indicada em `keystore.properties` (fora do Git):
 
 ```properties
@@ -107,6 +113,9 @@ storeFile=keystore/zipt-release.jks
 storePassword=...
 keyAlias=zipt
 keyPassword=...
+# certificado do pacote do menu do Windows 11
+shellPfx=keystore/zipt-shell.pfx
+shellPfxPassword=...
 ```
 
 Para publicar uma nova versão: ajuste `zipt.version` em `gradle.properties`, rode `.\scripts\build.ps1` e depois `.\scripts\release.ps1`.

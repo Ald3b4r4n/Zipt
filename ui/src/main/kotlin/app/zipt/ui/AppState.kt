@@ -160,11 +160,11 @@ class AppState(
     }
 
     /** Extrai o arquivo aberto (ou só a [selection]). [targetDir] força a pasta base. */
-    fun extract(selection: Set<String>? = null, targetDir: String? = null) {
+    fun extract(selection: Set<String>? = null, targetDir: String? = null, subfolder: Boolean? = null) {
         val open = archive ?: return
         val base = targetDir?.let(::File) ?: baseOutputDir(open.picked)
         val name = PathSafety.archiveBaseName(open.picked.displayName)
-        val dest = if (settingsStore.current.extractToSubfolder) PathSafety.uniqueChild(base, name, isDirectory = true) else base
+        val dest = if (subfolder ?: settingsStore.current.extractToSubfolder) PathSafety.uniqueChild(base, name, isDirectory = true) else base
         runJob(
             title = "Extraindo ${open.picked.displayName}",
             kind = ActivityKind.EXTRACT,
@@ -185,7 +185,7 @@ class AppState(
                 if (e is PasswordRequiredException || e is WrongPasswordException) {
                     passwordPrompt = PasswordPrompt(open.picked, e is WrongPasswordException) { pwd ->
                         archive = OpenArchive(open.picked, open.listing, pwd)
-                        extract(selection, targetDir)
+                        extract(selection, targetDir, subfolder)
                     }
                     true
                 } else {
@@ -241,6 +241,32 @@ class AppState(
         refreshName()
         screen = Screen.COMPRESS
         closeArchive()
+    }
+
+    /** Compacta direto (menu do Explorer), sem passar pela tela de opções. */
+    fun quickCompress(inputs: List<CompressInput>, format: ArchiveFormat, dir: String) {
+        if (inputs.isEmpty()) return
+        clearCompress()
+        addCompressInputs(inputs)
+        compressFormat = format
+        compressLevel = settingsStore.current.defaultLevel
+        compressDir = dir
+        // Mesmo nome que o menu do Explorer mostra: o item (pastas com o nome inteiro)
+        // ou, com vários itens, o nome da pasta onde eles estão.
+        val single = inputs.singleOrNull()
+        val base = when {
+            single == null -> File(dir).name
+            single.isDirectory -> single.name
+            else -> PathSafety.splitExtension(single.name).first
+        }
+        val clean = PathSafety.sanitize(base).replace('/', '_')
+        if (clean.isNotBlank()) {
+            compressName = "$clean.${format.extension}"
+            compressNameEdited = true
+        } else {
+            refreshName()
+        }
+        compress()
     }
 
     fun removeCompressInput(input: CompressInput) {
