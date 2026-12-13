@@ -1,0 +1,18 @@
+.gradle/
+.kotlin/
+build/
+**/build/
+dist/
+local.properties
+*.iml
+.idea/
+.vscode/
+captures/
+.DS_Store
+hs_err_pid*.log
+replay_pid*.log
+# Assinatura do APK: nunca versionar
+keystore/
+keystore.properties
+*.jks
+*.keystore
