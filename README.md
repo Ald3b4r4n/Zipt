@@ -45,7 +45,7 @@ O formato é detectado pelo conteúdo, não só pela extensão.
 - **Interface responsiva**: barra inferior no celular, trilho lateral em telas médias e painel de detalhes em telas largas. Tema escuro, claro ou do sistema.
 - **Atualização automática** pelo GitHub Releases: avisa quando há versão nova, baixa, confere o SHA-256 (e, no Android, pacote e assinatura) e abre o instalador.
 - Tela **Sobre** com o desenvolvedor e os links do projeto.
-- **Windows**: instalador, associação de arquivos, arrastar e soltar, instância única e menu de contexto do Explorer ("Compactar com Zipt", "Extrair aqui com Zipt").
+- **Windows**: instalador, associação de arquivos, arrastar e soltar, instância única e integração com o Explorer ativada na primeira execução: "Compactar com Zipt", "Extrair aqui com Zipt", "Abrir com Zipt" e "Enviar para > Zipt (compactar)". No Windows 11 esses itens ficam em **Mostrar mais opções** (Shift+F10). O painel *Compartilhar* do Windows só lista apps da Microsoft Store (MSIX), por isso o Zipt não aparece nele.
 - **Android**: abre arquivos vindos de outros apps, recebe "Compartilhar com Zipt" para compactar, tarefas longas seguem em segundo plano com progresso na notificação.
 
 <p align="center">

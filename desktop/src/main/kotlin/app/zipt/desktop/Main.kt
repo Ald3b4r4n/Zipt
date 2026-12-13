@@ -154,8 +154,9 @@ class DesktopPlatform : Platform {
                     "Menu de contexto do Explorador",
                     when {
                         Paths.appExe == null -> "Disponível na versão instalada do Zipt."
-                        registered -> "Ativo: \"Compactar com Zipt\", \"Extrair aqui\" e \"Abrir com Zipt\" no botão direito."
-                        else -> "Adiciona \"Compactar com Zipt\" e \"Extrair aqui\" ao botão direito do mouse."
+                        registered -> "Ativo: \"Compactar com Zipt\", \"Extrair aqui\", \"Abrir com Zipt\" e \"Enviar para > Zipt\" no botão direito. " +
+                            "No Windows 11 eles ficam em \"Mostrar mais opções\" (Shift+F10). O painel \"Compartilhar\" do Windows só aceita apps da Microsoft Store."
+                        else -> "Adiciona \"Compactar com Zipt\", \"Extrair aqui\" e \"Enviar para > Zipt\" ao botão direito do mouse."
                     },
                 ) {
                     if (registered) {
@@ -222,6 +223,7 @@ fun main(args: Array<String>) {
     val history = HistoryStore(File(Paths.dataDir, "history.tsv"))
     val icon = BitmapPainter(ImageIO.read(DesktopPlatform::class.java.getResourceAsStream("/zipt.png")).toComposeImageBitmap())
     val platform = DesktopPlatform()
+    if (Paths.isWindows) Thread { runCatching { ExplorerMenu.autoRegister() } }.apply { isDaemon = true }.start()
     // Restos de atualizações anteriores.
     runCatching { platform.updateDir.listFiles()?.forEach { it.delete() } }
 
