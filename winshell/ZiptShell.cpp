@@ -29,8 +29,11 @@ static LONG g_locks = 0;
 
 // ------------------------------------------------------------------ utilidades
 
+// Mesma lista de ArchiveFormat.associations no núcleo (FormatsTest confere).
 static const wchar_t* const kArchiveExts[] = {
-    L".zip", L".7z", L".rar", L".tar", L".gz", L".tgz", L".cab", L".bz2", L".xz", L".tbz2", L".txz",
+    L".zip", L".7z", L".rar", L".tar", L".gz", L".tgz", L".cab", L".bz2", L".xz", L".tbz2", L".tbz", L".txz",
+    L".zst", L".tzst", L".lz4", L".lzma", L".tlz", L".lz", L".z", L".taz", L".lzh", L".lha", L".iso", L".cpio",
+    L".deb", L".zipx", L".jar", L".apk", L".cbz", L".cbr", L".cb7",
 };
 
 static bool IsArchive(const wchar_t* path) {
@@ -51,7 +54,9 @@ static bool EndsWithI(const wchar_t* s, size_t len, const wchar_t* suffix) {
 static void ArchiveBaseName(const wchar_t* path, wchar_t* out, size_t cap) {
     lstrcpynW(out, PathFindFileNameW(path), (int)cap);
     size_t len = lstrlenW(out);
-    static const wchar_t* const compound[] = {L".tar.gz", L".tar.bz2", L".tar.xz"};
+    static const wchar_t* const compound[] = {
+        L".tar.gz", L".tar.bz2", L".tar.xz", L".tar.zst", L".tar.lz4", L".tar.lzma", L".tar.lz", L".tar.z",
+    };
     for (auto c : compound) {
         if (EndsWithI(out, len, c)) {
             out[len - lstrlenW(c)] = 0;

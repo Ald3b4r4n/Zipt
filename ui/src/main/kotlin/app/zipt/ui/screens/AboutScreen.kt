@@ -160,7 +160,7 @@ fun AboutScreen(state: AppState, modifier: Modifier = Modifier) {
                     Column {
                         Text("Zipt ${state.platform.appVersion}", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Kotlin + Compose · Commons Compress, junrar, zip4j",
+                            "Kotlin + Compose · Commons Compress, junrar, zip4j, zstd-jni",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -19,6 +19,7 @@ $llvm = $env:ZIPT_LLVM_MINGW
 if (-not $llvm) {
     $llvm = (Get-ChildItem D:\Tools -Directory -Filter 'llvm-mingw-*-x86_64' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1).FullName
 }
+if (-not $llvm) { throw 'llvm-mingw não encontrado em D:\Tools: baixe de github.com/mstorsjo/llvm-mingw ou defina ZIPT_LLVM_MINGW.' }
 $cxx = Join-Path $llvm 'bin\x86_64-w64-mingw32-clang++.exe'
 if (-not (Test-Path $cxx)) { throw "llvm-mingw não encontrado (defina ZIPT_LLVM_MINGW)." }
 $sdk = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory -Filter '10.*' | Sort-Object Name | Select-Object -Last 1

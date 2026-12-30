@@ -320,7 +320,7 @@ class AppState(
         val singleFile = compressItems.size == 1 && !compressItems.first().isDirectory
         return when {
             compressItems.isEmpty() -> "Adicione arquivos ou pastas"
-            !compressFormat.multiFile && !singleFile -> "${compressFormat.label} compacta um único arquivo; use TAR.GZ para pastas"
+            !compressFormat.multiFile && !singleFile -> "${compressFormat.label} compacta um único arquivo; use TAR.${compressFormat.label} para pastas"
             compressName.isBlank() -> "Dê um nome ao arquivo"
             else -> null
         }
@@ -329,7 +329,7 @@ class AppState(
     fun compress() {
         compressProblem()?.let { message(it); return }
         val format = compressFormat
-        val level = compressLevel
+        val level = if (format.storeOnly) CompressionLevel.STORE else compressLevel
         val password = compressPassword.takeIf { format.supportsPassword && it.isNotEmpty() }
         val dir = File(compressDir ?: settingsStore.current.outputDir)
         var name = PathSafety.sanitize(compressName.trim()).replace('/', '_')

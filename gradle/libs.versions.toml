@@ -11,6 +11,7 @@ commonsCompress = "1.28.0"
 xz = "1.13"
 junrar = "8.1.2"
 zip4j = "2.12.0"
+zstdJni = "1.5.7-29"
 junit = "4.13.2"
 
 [libraries]
@@ -33,6 +34,7 @@ kotlinx-coroutines-swing = { group = "org.jetbrains.kotlinx", name = "kotlinx-co
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 xz = { group = "org.tukaani", name = "xz", version.ref = "xz" }
 junrar = { group = "com.github.junrar", name = "junrar", version.ref = "junrar" }
+zstd-jni = { group = "com.github.luben", name = "zstd-jni", version.ref = "zstdJni" }
 zip4j = { group = "net.lingala.zip4j", name = "zip4j", version.ref = "zip4j" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }

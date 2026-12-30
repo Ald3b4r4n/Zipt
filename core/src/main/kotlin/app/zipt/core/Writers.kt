@@ -2,6 +2,7 @@ package app.zipt.core
 
 import app.zipt.core.cab.CabInput
 import app.zipt.core.cab.CabWriter
+import app.zipt.core.rar.Rar5Writer
 import java.io.File
 import java.io.OutputStream
 import java.nio.file.attribute.FileTime
@@ -16,10 +17,6 @@ import org.apache.commons.compress.archivers.sevenz.SevenZMethodConfiguration
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
-import org.apache.commons.compress.compressors.gzip.GzipCompressorOutputStream
-import org.apache.commons.compress.compressors.gzip.GzipParameters
-import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
 import org.tukaani.xz.LZMA2Options
 
 enum class CompressionLevel(val label: String, val description: String) {
@@ -43,6 +40,13 @@ enum class CompressionLevel(val label: String, val description: String) {
         FAST -> 1
         NORMAL -> 5
         MAX -> 7
+    }
+
+    /** Nível do Zstandard; o 19 é o mais alto que descompacta sem exigir memória extra. */
+    val zstd: Int get() = when (this) {
+        STORE, FAST -> 1
+        NORMAL -> 6
+        MAX -> 19
     }
 }
 
@@ -69,10 +73,9 @@ internal object Writers {
         when (format) {
             ArchiveFormat.ZIP -> zip(items, temp, level, password, control)
             ArchiveFormat.SEVEN_Z -> sevenZ(items, temp, level, control)
-            ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TGZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ -> tar(items, temp, format, level, control)
-            ArchiveFormat.GZ -> gzip(items, temp, level, control)
+            ArchiveFormat.RAR -> rar(items, temp, password, control)
             ArchiveFormat.CAB -> cab(items, temp, level, control)
-            else -> throw UnsupportedArchiveException("Não é possível criar arquivos ${format.label}")
+            else -> if (format.multiFile) tar(items, temp, format, level, control) else single(items, temp, format, level, control)
         }
     }
 
@@ -156,15 +159,7 @@ internal object Writers {
 
     private fun tar(items: List<SourceItem>, temp: File, format: ArchiveFormat, level: CompressionLevel, control: JobControl) {
         temp.outputStream().buffered(256 * 1024).use { file ->
-            val compressed: OutputStream = when (format) {
-                ArchiveFormat.TAR_GZ, ArchiveFormat.TGZ -> GzipCompressorOutputStream(
-                    file,
-                    GzipParameters().apply { compressionLevel = level.deflate.coerceAtLeast(1) },
-                )
-                ArchiveFormat.TAR_BZ2 -> BZip2CompressorOutputStream(file, level.deflate.coerceIn(1, 9))
-                ArchiveFormat.TAR_XZ -> XZCompressorOutputStream(file, level.lzma.coerceAtLeast(1))
-                else -> file
-            }
+            val compressed = format.codec?.encode(file, level) ?: file
             TarArchiveOutputStream(compressed, "UTF-8").use { tar ->
                 tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
                 tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
@@ -183,17 +178,22 @@ internal object Writers {
         }
     }
 
-    private fun gzip(items: List<SourceItem>, temp: File, level: CompressionLevel, control: JobControl) {
-        val files = items.filter { !it.isDirectory }
-        if (files.size != 1) throw UnsupportedArchiveException("GZ compacta um único arquivo. Para pastas ou vários arquivos use TAR.GZ.")
-        val item = files.first()
+    /** Um arquivo só, comprimido direto (GZ, BZ2, XZ, ZST). */
+    private fun single(items: List<SourceItem>, temp: File, format: ArchiveFormat, level: CompressionLevel, control: JobControl) {
+        val item = items.filter { !it.isDirectory }.singleOrNull()
+            ?: throw UnsupportedArchiveException("${format.label} compacta um único arquivo. Para pastas ou vários arquivos use TAR.${format.label}.")
         temp.outputStream().buffered(256 * 1024).use { file ->
-            val params = GzipParameters().apply {
-                compressionLevel = level.deflate.coerceAtLeast(1)
-                fileName = item.path.substringAfterLast('/')
-                modificationTime = item.modified
+            format.codec!!.encode(file, level, item.path.substringAfterLast('/'), item.modified).use { copyItem(item, it, control) }
+        }
+    }
+
+    private fun rar(items: List<SourceItem>, temp: File, password: String?, control: JobControl) {
+        Rar5Writer(temp, password).use { rar ->
+            for (item in items) {
+                control.checkCancelled()
+                if (item.isDirectory) rar.addDirectory(item.path, item.modified) else rar.addFile(item.path, item.modified) { copyItem(item, it, control) }
             }
-            GzipCompressorOutputStream(file, params).use { copyItem(item, it, control) }
+            rar.finish()
         }
     }
 

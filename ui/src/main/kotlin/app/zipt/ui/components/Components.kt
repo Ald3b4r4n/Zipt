@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.zipt.core.ArchiveFormat
 import app.zipt.ui.theme.Brand
 import app.zipt.ui.theme.LocalZiptColors
 
@@ -191,7 +192,6 @@ fun fileVisual(name: String, isDirectory: Boolean, isLink: Boolean = false): Pai
     if (isDirectory) return Icons.Rounded.Folder to Brand.Amber
     val ext = name.substringAfterLast('.', "").lowercase()
     return when (ext) {
-        "zip", "rar", "7z", "tar", "gz", "tgz", "cab", "bz2", "xz", "jar" -> Icons.Rounded.FolderZip to Brand.Violet
         "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "heic", "ico", "tif", "tiff" -> Icons.Rounded.Image to Color(0xFFEC4899)
         "mp4", "mkv", "avi", "mov", "webm", "wmv", "m4v" -> Icons.Rounded.VideoFile to Color(0xFFF43F5E)
         "mp3", "wav", "flac", "ogg", "m4a", "aac", "opus" -> Icons.Rounded.AudioFile to Color(0xFF14B8A6)
@@ -201,7 +201,7 @@ fun fileVisual(name: String, isDirectory: Boolean, isLink: Boolean = false): Pai
             Icons.Rounded.Code to Brand.Green
         "exe", "msi", "bat", "cmd", "sh", "ps1", "dll" -> Icons.Rounded.Terminal to Brand.Indigo
         "apk", "aab" -> Icons.Rounded.Android to Color(0xFF22C55E)
-        else -> Icons.AutoMirrored.Rounded.InsertDriveFile to Brand.Slate
+        else -> if (ArchiveFormat.fromName(name) != null) Icons.Rounded.FolderZip to Brand.Violet else Icons.AutoMirrored.Rounded.InsertDriveFile to Brand.Slate
     }
 }
 

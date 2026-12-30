@@ -209,7 +209,8 @@ class SamplesTest {
     private fun sevenZip(): String? = listOf("C:\\Program Files\\7-Zip\\7z.exe", "/usr/bin/7z").firstOrNull { File(it).isFile }
 
     private fun run(vararg cmd: String) {
-        val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+        // Pasta de trabalho temporária: o makecab grava setup.inf e setup.rpt onde é executado.
+        val p = ProcessBuilder(*cmd).directory(work).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         if (!p.waitFor(120, TimeUnit.SECONDS)) {
             p.destroyForcibly()

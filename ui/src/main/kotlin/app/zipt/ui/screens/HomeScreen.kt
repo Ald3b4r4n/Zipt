@@ -86,11 +86,11 @@ fun HomeScreen(state: AppState, compact: Boolean, wide: Boolean) {
             }
             val actions = @Composable { mod: Modifier ->
                 ActionTile(
-                    Icons.Rounded.Unarchive, "Abrir arquivo", "Veja o conteúdo e extraia ZIP, RAR, 7Z, TAR, GZ, CAB…",
+                    Icons.Rounded.Unarchive, "Abrir arquivo", "Veja o conteúdo e extraia ZIP, RAR, 7Z, TAR, ZST, ISO, LZH…",
                     listOf(Brand.Cyan, Brand.Blue), mod,
                 ) { state.pickAndOpenArchive() }
                 ActionTile(
-                    Icons.Rounded.Archive, "Compactar", "Crie ZIP (com senha), 7Z, TAR.GZ, CAB e mais",
+                    Icons.Rounded.Archive, "Compactar", "Crie ZIP e RAR (com senha), 7Z, TAR.GZ, ZST e mais",
                     listOf(Brand.Indigo, Brand.Violet), mod,
                 ) { state.screen = Screen.COMPRESS }
             }
@@ -136,7 +136,7 @@ private fun Hero(state: AppState, compact: Boolean) {
                 if (!compact) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Pill("AES-256", Color.White, icon = Icons.Rounded.VerifiedUser)
-                        Pill("12 formatos", Color.White)
+                        Pill("${ArchiveFormat.entries.size} formatos", Color.White)
                         Pill("Código aberto", Color.White)
                     }
                 }
@@ -253,7 +253,7 @@ private fun Formats() {
                 ArchiveFormat.creatable.forEach { Pill(it.label, Brand.Violet) }
             }
             Text(
-                "RAR é somente extração: o formato é proprietário e só o WinRAR pode criá-lo.",
+                "O RAR criado pelo Zipt abre no WinRAR e no 7-Zip, mas não reduz o tamanho: o algoritmo de compressão é proprietário.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Normal,

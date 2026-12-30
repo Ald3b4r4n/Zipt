@@ -67,6 +67,7 @@ import app.zipt.ui.theme.Brand
 fun formatHint(f: ArchiveFormat): String = when (f) {
     ArchiveFormat.ZIP -> "Universal: abre em qualquer sistema. Aceita senha AES-256."
     ArchiveFormat.SEVEN_Z -> "Melhor compressão (LZMA2), ideal para guardar e enviar."
+    ArchiveFormat.RAR -> "Abre no WinRAR e no 7-Zip. Agrupa sem comprimir: o algoritmo do RAR é proprietário. Aceita senha AES-256."
     ArchiveFormat.TAR -> "Só agrupa, sem comprimir. Preserva a estrutura (Linux)."
     ArchiveFormat.TAR_GZ -> "Padrão no Linux: TAR comprimido com gzip."
     ArchiveFormat.TGZ -> "O mesmo que TAR.GZ, com extensão curta."
@@ -74,6 +75,10 @@ fun formatHint(f: ArchiveFormat): String = when (f) {
     ArchiveFormat.CAB -> "Gabinete do Windows (MSZIP), abre no Explorador."
     ArchiveFormat.TAR_BZ2 -> "TAR com bzip2: comprime mais que gzip, mais lento."
     ArchiveFormat.TAR_XZ -> "TAR com XZ (LZMA2): compressão alta no Linux."
+    ArchiveFormat.TAR_ZST -> "TAR com Zstandard: quase tão pequeno quanto XZ, muito mais rápido."
+    ArchiveFormat.BZ2 -> "Comprime um único arquivo com bzip2."
+    ArchiveFormat.XZ -> "Comprime um único arquivo com XZ (LZMA2)."
+    ArchiveFormat.ZST -> "Comprime um único arquivo com Zstandard, muito rápido."
     else -> ""
 }
 
@@ -199,10 +204,11 @@ private fun Options(state: AppState) {
     SectionTitle("Compressão")
     ZiptCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val levels = if (state.compressFormat == ArchiveFormat.TAR) listOf(CompressionLevel.STORE) else CompressionLevel.entries
-            Segmented(levels, if (state.compressFormat == ArchiveFormat.TAR) CompressionLevel.STORE else state.compressLevel, { it.label }, { state.compressLevel = it }, Modifier.fillMaxWidth())
+            val storeOnly = state.compressFormat.storeOnly
+            val levels = if (storeOnly) listOf(CompressionLevel.STORE) else CompressionLevel.entries
+            Segmented(levels, if (storeOnly) CompressionLevel.STORE else state.compressLevel, { it.label }, { if (!storeOnly) state.compressLevel = it }, Modifier.fillMaxWidth())
             Text(
-                if (state.compressFormat == ArchiveFormat.TAR) "TAR não comprime: só agrupa os arquivos." else state.compressLevel.description,
+                if (storeOnly) "${state.compressFormat.label} criado pelo Zipt só agrupa os arquivos, sem reduzir o tamanho." else state.compressLevel.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -230,7 +236,11 @@ private fun Options(state: AppState) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    if (state.compressPassword.isEmpty()) "Sem senha, qualquer pessoa abre o arquivo." else "Criptografia AES-256. Sem a senha não há como recuperar os dados.",
+                    when {
+                        state.compressPassword.isEmpty() -> "Sem senha, qualquer pessoa abre o arquivo."
+                        state.compressFormat == ArchiveFormat.RAR -> "Criptografia AES-256 dos dados e dos nomes. Sem a senha não há como recuperar nada."
+                        else -> "Criptografia AES-256. Sem a senha não há como recuperar os dados."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (state.compressPassword.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Brand.Amber,
                 )

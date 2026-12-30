@@ -111,4 +111,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.android)
+    val zstd = libs.zstd.jni.get()
+    implementation("${zstd.module}:${zstd.version}@aar")
 }

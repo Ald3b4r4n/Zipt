@@ -62,8 +62,11 @@ fun main(args: Array<String>) {
         state.addCompressInputs(listOf(FileInput(src), FileInput(File(src, "relatorio.pdf"))))
         shot("compactar-desktop", 1400, 1000)
         shot("compactar-celular", 480, 1400)
+        state.setFormat(ArchiveFormat.RAR)
+        shot("compactar-rar-desktop", 1400, 1000)
+        state.setFormat(ArchiveFormat.ZIP)
         state.screen = Screen.SETTINGS
-        shot("ajustes-tablet", 900, 1200)
+        shot("ajustes-tablet", 900, 1900)
         state.screen = Screen.ABOUT
         shot("sobre-celular", 480, 1300)
     }

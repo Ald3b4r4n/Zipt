@@ -57,7 +57,7 @@ object PathSafety {
     /** Separa a extensão, preservando sufixos compostos como ".tar.gz". */
     fun splitExtension(name: String): Pair<String, String> {
         val lower = name.lowercase()
-        val compound = listOf(".tar.gz", ".tar.bz2", ".tar.xz").firstOrNull { lower.endsWith(it) }
+        val compound = ArchiveFormat.compoundSuffixes.firstOrNull { lower.endsWith(it) }
         if (compound != null) return name.dropLast(compound.length) to name.takeLast(compound.length)
         val dot = name.lastIndexOf('.')
         return if (dot > 0) name.substring(0, dot) to name.substring(dot) else name to ""

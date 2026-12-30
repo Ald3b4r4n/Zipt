@@ -68,9 +68,10 @@ fun SettingsScreen(state: AppState) {
             ZiptCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Formato", style = MaterialTheme.typography.titleSmall)
+                    val formats = listOf(ArchiveFormat.ZIP, ArchiveFormat.SEVEN_Z, ArchiveFormat.RAR, ArchiveFormat.TAR_GZ, ArchiveFormat.CAB)
                     Segmented(
-                        listOf(ArchiveFormat.ZIP, ArchiveFormat.SEVEN_Z, ArchiveFormat.TAR_GZ, ArchiveFormat.CAB),
-                        s.defaultFormat.takeIf { it in listOf(ArchiveFormat.ZIP, ArchiveFormat.SEVEN_Z, ArchiveFormat.TAR_GZ, ArchiveFormat.CAB) } ?: ArchiveFormat.ZIP,
+                        formats,
+                        s.defaultFormat.takeIf { it in formats } ?: ArchiveFormat.ZIP,
                         { it.label },
                         { state.setDefaultFormat(it) },
                         Modifier.fillMaxWidth(),

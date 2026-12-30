@@ -24,14 +24,22 @@
 |---|:---:|:---:|
 | `.zip` (inclusive com senha ZipCrypto/AES) | ✅ | ✅ (senha AES-256 opcional) |
 | `.7z` (inclusive com senha) | ✅ | ✅ (LZMA2) |
-| `.rar` (RAR4 e RAR5, com senha e em volumes `.partN.rar`) | ✅ | — ¹ |
+| `.rar` (RAR4 e RAR5, com senha e em volumes `.partN.rar`) | ✅ | ✅ ¹ (sem compressão, senha AES-256 opcional) |
 | `.tar` | ✅ | ✅ |
 | `.tar.gz` / `.tgz` | ✅ | ✅ |
 | `.gz` (um arquivo) | ✅ | ✅ |
 | `.cab` (sem compressão, MSZIP e LZX) | ✅ | ✅ (MSZIP) |
-| `.tar.bz2`, `.tar.xz`, `.bz2`, `.xz` | ✅ | `.tar.bz2` e `.tar.xz` |
+| `.tar.bz2`, `.tar.xz`, `.bz2`, `.xz` | ✅ | ✅ |
+| `.tar.zst`, `.zst` (Zstandard) | ✅ | ✅ |
+| `.tar.lz4`, `.lz4`, `.tar.lzma`, `.lzma`, `.tar.lz`, `.lz` (lzip), `.tar.Z`, `.Z` | ✅ | — |
+| `.lzh` / `.lha` (lh0, lh4 a lh7) | ✅ | — |
+| `.iso` (ISO 9660, Joliet, Rock Ridge e UDF até 2.01) | ✅ | — |
+| `.cpio`, `.deb` / `.ar` | ✅ | — |
+| Variantes de ZIP, RAR e 7Z: `.zipx` ², `.jar`, `.apk`, `.cbz`, `.cbr`, `.cb7`… | ✅ | — |
 
-¹ O formato RAR é proprietário: só o WinRAR pode criar arquivos `.rar`. O Zipt abre e extrai normalmente.
+¹ O contêiner RAR 5.0 é documentado pela RARLAB, mas o algoritmo de compressão é proprietário e não pode ser recriado. O `.rar` do Zipt segue essa especificação (conferido com o 7-Zip) e agrupa os arquivos sem reduzir o tamanho; para diminuir, use 7Z, ZIP ou TAR.ZST. Com senha, os nomes dos arquivos também ficam ocultos.
+
+² Exceto itens comprimidos com LZMA ou PPMd dentro do ZIP.
 
 O formato é detectado pelo conteúdo, não só pela extensão.
 
@@ -39,7 +47,7 @@ O formato é detectado pelo conteúdo, não só pela extensão.
 
 - **Navegue dentro do arquivo** antes de extrair: pastas, busca, seleção de itens e detalhes (tamanho original, compactado, taxa).
 - **Extraia tudo ou só o que marcar**, para uma subpasta com o nome do arquivo ou para onde escolher; **teste a integridade** sem extrair.
-- **Compacte arquivos e pastas** escolhendo formato, nível de compressão (Nenhuma, Rápido, Normal, Máximo) e senha (ZIP).
+- **Compacte arquivos e pastas** escolhendo formato, nível de compressão (Nenhuma, Rápido, Normal, Máximo) e senha (ZIP e RAR).
 - Progresso com velocidade e tempo restante, **cancelamento** a qualquer momento (sem deixar arquivo pela metade) e histórico das últimas atividades.
 - **Seguro**: bloqueia caminhos maliciosos (*zip slip*), confere CRC/checksums e nunca sobrescreve arquivos existentes.
 - **Interface responsiva**: barra inferior no celular, trilho lateral em telas médias e painel de detalhes em telas largas. Tema escuro, claro ou do sistema.
@@ -48,7 +56,7 @@ O formato é detectado pelo conteúdo, não só pela extensão.
 - **Windows**:
   - **menu do Windows 11** (sem "Mostrar mais opções"): "Extrair com Zipt" nos compactados (extrair aqui, extrair para "pasta\\", extrair para…, abrir, testar) e "Compactar com Zipt" nos demais itens (direto em ZIP/7Z ou com opções). Ative em Ajustes > Integração com o Windows; na primeira vez o Windows pede administrador para confiar no certificado do Zipt;
   - submenu "Zipt" no menu clássico e "Enviar para > Zipt (compactar)", ativados na primeira execução;
-  - aparece em "Abrir com" e em Aplicativos padrão para todos os formatos suportados (botão "Tornar padrão");
+  - aparece em "Abrir com" e em Aplicativos padrão para todos os formatos suportados (botão "Tornar padrão"); extensões que nenhum programa abre já ficam vinculadas ao Zipt;
   - instalador, arrastar e soltar e instância única.
 - **Android**: abre arquivos vindos de outros apps, recebe "Compartilhar com Zipt" para compactar, tarefas longas seguem em segundo plano com progresso na notificação.
 
@@ -78,7 +86,7 @@ Os pacotes do Windows já incluem o Java; não é preciso instalar nada além do
 ## Estrutura
 
 ```
-core/      Formatos, leitura/gravação, CAB próprio (MSZIP/LZX), segurança de caminhos — Kotlin/JVM
+core/      Formatos, leitura/gravação, CAB, LZH, ISO/UDF e gravação de RAR próprios, segurança de caminhos — Kotlin/JVM
 ui/        Interface Compose compartilhada pelo desktop e pelo Android
 desktop/   App Windows (Compose Multiplatform)
 android/   App Android (Jetpack Compose, serviço em primeiro plano)
@@ -86,7 +94,7 @@ art/       Ícone e o script que gera todas as variações
 scripts/   Build, limpeza e publicação
 ```
 
-Bibliotecas: [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) e [XZ for Java](https://tukaani.org/xz/java.html) (7z, tar, gz, bz2, xz), [junrar](https://github.com/junrar/junrar) (RAR) e [zip4j](https://github.com/srikanth-lingala/zip4j) (ZIP com senha). O suporte a CAB é implementação própria.
+Bibliotecas: [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) e [XZ for Java](https://tukaani.org/xz/java.html) (7z, tar, gz, bz2, xz), [junrar](https://github.com/junrar/junrar) (leitura de RAR), [zip4j](https://github.com/srikanth-lingala/zip4j) (ZIP com senha) e [zstd-jni](https://github.com/luben/zstd-jni) (Zstandard). CAB, LZH, imagens de disco e a gravação de RAR (pela [especificação pública](https://www.rarlab.com/technote.htm)) são implementações próprias.
 
 ## Compilar
 
@@ -122,4 +130,4 @@ Para publicar uma nova versão: ajuste `zipt.version` em `gradle.properties`, ro
 
 ## Licença
 
-[MIT](LICENSE). As bibliotecas usadas são distribuídas sob suas próprias licenças (Apache 2.0 / domínio público / Unrar).
+[MIT](LICENSE). As bibliotecas usadas são distribuídas sob suas próprias licenças (Apache 2.0 / BSD / domínio público / Unrar).

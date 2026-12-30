@@ -20,11 +20,17 @@ dependencies {
     implementation(libs.xz)
     implementation(libs.junrar)
     implementation(libs.zip4j)
+    // Cada app traz a sua variante com as bibliotecas nativas: .dll no desktop e .so no Android.
+    compileOnly(libs.zstd.jni)
+    testImplementation(libs.zstd.jni)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
 }
 
 tasks.test {
+    // Uma classe de teste por processo: cada uma usa a própria pasta temporária.
+    maxParallelForks = 4
+    forkEvery = 1
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

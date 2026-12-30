@@ -1,5 +1,6 @@
 package app.zipt.desktop
 
+import app.zipt.core.ArchiveFormat
 import java.io.File
 import java.io.PrintWriter
 import java.net.InetAddress
@@ -79,7 +80,7 @@ class SingleInstance(private val port: Int = 47_517) {
  */
 object ExplorerMenu {
     private const val CLASSES = "HKCU\\Software\\Classes"
-    private val archiveExts = listOf("zip", "7z", "rar", "tar", "gz", "tgz", "cab", "bz2", "xz", "tbz2", "txz")
+    private val archiveExts = ArchiveFormat.associations.keys.toList()
 
     fun isRegistered(): Boolean = runCatching {
         ProcessBuilder("reg", "query", "$CLASSES\\Directory\\shell\\Zipt").redirectErrorStream(true).start().waitFor() == 0
@@ -185,7 +186,7 @@ object ExplorerMenu {
         importReg("Windows Registry Editor Version 5.00\r\n\r\n" + allKeys().joinToString("") { "[-HKEY_CURRENT_USER\\Software\\Classes\\$it]\r\n\r\n" })
     }
 
-    private const val MENU_VERSION = "v2|"
+    private const val MENU_VERSION = "v3|"
 
     private fun reg(vararg args: String) {
         val p = ProcessBuilder(listOf("reg") + args).redirectErrorStream(true).start()
@@ -201,20 +202,18 @@ object ExplorerMenu {
  */
 object FileAssociations {
     private const val APP = "Zipt"
-    private val types = linkedMapOf(
-        "zip" to "Arquivo ZIP", "7z" to "Arquivo 7-Zip", "rar" to "Arquivo RAR",
-        "tar" to "Arquivo TAR", "gz" to "Arquivo GZIP", "tgz" to "Arquivo TAR.GZ",
-        "cab" to "Arquivo CAB", "bz2" to "Arquivo BZIP2", "xz" to "Arquivo XZ",
-        "tbz2" to "Arquivo TAR.BZ2", "txz" to "Arquivo TAR.XZ",
-    )
+    private val types = ArchiveFormat.associations
+
+    /** Muda quando a lista de formatos cresce, para registrar de novo em quem já tinha o Zipt. */
+    private const val VERSION = "v2|"
 
     private val marker get() = File(Paths.dataDir, "file-associations.txt")
 
     /** Registra na primeira execução e sempre que o caminho do .exe mudar (atualização, portátil movido). */
     fun ensureRegistered() {
         val exe = Paths.appExe ?: return
-        if (runCatching { marker.readText().trim() }.getOrNull() == exe) return
-        register(exe).onSuccess { runCatching { marker.writeText(exe) } }
+        if (runCatching { marker.readText().trim() }.getOrNull() == VERSION + exe) return
+        register(exe).onSuccess { runCatching { marker.writeText(VERSION + exe) } }
     }
 
     fun register(exe: String): Result<Unit> = runCatching {
@@ -239,6 +238,8 @@ object FileAssociations {
             key("Classes\\$progId\\DefaultIcon", "@" to icon)
             key("Classes\\$progId\\shell\\open", "FriendlyAppName" to APP)
             key("Classes\\$progId\\shell\\open\\command", "@" to open)
+            // Extensão sem nenhum programa: o duplo clique já abre o Zipt. As demais ficam como estão.
+            if (!hasDefault(ext)) key("Classes\\.$ext", "@" to progId)
             key("Classes\\.$ext\\OpenWithProgids", progId to "")
         }
         // Capacidades: lista o Zipt em Configurações > Aplicativos > Aplicativos padrão.
@@ -252,6 +253,16 @@ object FileAssociations {
         key("RegisteredApplications", APP to "Software\\Zipt\\Capabilities")
         r.importReg(sb.toString())
         notifyShell()
+    }
+
+    /** Algum programa (ou o próprio Windows) já responde por .[ext]? */
+    private fun hasDefault(ext: String): Boolean {
+        val p = ProcessBuilder("reg", "query", "HKCR\\.$ext", "/ve").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        // Sem valor o reg.exe responde "(valor não definido)", traduzido conforme o idioma do Windows.
+        val value = Regex("REG_\\w+\\s+(.+)").find(out)?.groupValues?.get(1)?.trim().orEmpty()
+        return value.isNotEmpty() && !value.startsWith("(")
     }
 
     /** Abre a página do Zipt em Aplicativos padrão para o usuário escolher os formatos. */
@@ -313,10 +324,17 @@ object Win11Menu {
     fun isInstalled(): Boolean =
         powershell("if (Get-AppxPackage -Name $PACKAGE) { 'sim' }").second.contains("sim")
 
+    // O dllhost que hospeda o menu fica aberto depois do primeiro uso e prende a remoção do pacote
+    // até ser encerrado. O CLSID (o mesmo do AppxManifest) garante que é só o do Zipt.
+    private const val CLSID = "875F8822-2535-4AFD-BF65-45778F8CA527"
+    private const val STOP_HOST =
+        "Get-CimInstance Win32_Process -Filter 'Name=''dllhost.exe''' | Where-Object { \$_.CommandLine -like '*$CLSID*' } | " +
+            "ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }; "
+
     // Reinstalar/atualizar o Zipt recria a pasta e o pacote perde o acesso a ela (E_ACCESSDENIED):
     // por isso remove e registra de novo, em vez de só atualizar.
     private fun addPackageScript(): String =
-        "Get-AppxPackage -Name $PACKAGE | Remove-AppxPackage -ErrorAction SilentlyContinue; " +
+        STOP_HOST + "Get-AppxPackage -Name $PACKAGE | Remove-AppxPackage -ErrorAction SilentlyContinue; " +
             "Add-AppxPackage -Path ${q(msix!!.path)} -ExternalLocation ${q(appRoot!!.path)} -ForceUpdateFromAnyVersion -ErrorAction Stop"
 
     /** Muda a cada instalação (versão, pasta e data do Zipt.exe). */
@@ -346,7 +364,7 @@ object Win11Menu {
     }
 
     fun disable(): Result<Unit> = runCatching {
-        powershell("Get-AppxPackage -Name $PACKAGE | Remove-AppxPackage")
+        powershell(STOP_HOST + "Get-AppxPackage -Name $PACKAGE | Remove-AppxPackage")
         marker.delete()
     }
 

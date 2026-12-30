@@ -1,6 +1,10 @@
 package app.zipt.core
 
 import app.zipt.core.cab.CabReader
+import app.zipt.core.disc.DiscEntry
+import app.zipt.core.disc.DiscImage
+import app.zipt.core.lha.LhaEntry
+import app.zipt.core.lha.LhaReader
 import com.github.junrar.Archive
 import com.github.junrar.exception.CrcErrorException
 import com.github.junrar.exception.MissingNextVolumeException
@@ -14,13 +18,16 @@ import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.util.zip.CRC32
 import net.lingala.zip4j.exception.ZipException
+import org.apache.commons.compress.archivers.ArchiveInputStream
+import org.apache.commons.compress.archivers.ar.ArArchiveInputStream
+import org.apache.commons.compress.archivers.cpio.CpioArchiveEntry
+import org.apache.commons.compress.archivers.cpio.CpioArchiveInputStream
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.sevenz.SevenZMethod
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.zip.ZipFile
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 
 /** Recebe cada item selecionado e devolve onde gravar o conteúdo (null = pular). */
 internal fun interface EntrySink {
@@ -28,6 +35,9 @@ internal fun interface EntrySink {
 }
 
 internal interface ArchiveReader : Closeable {
+    /** Precisa de senha para extrair. */
+    val encrypted: Boolean get() = false
+
     fun entries(): List<ArchiveEntry>
 
     /** Percorre os arquivos (não pastas) e grava os aceitos por [sink]. */
@@ -51,7 +61,7 @@ internal val zipLegacyCharset: Charset = runCatching { Charset.forName("IBM850")
 internal class ZipReader(private val file: File, private val password: String?) : ArchiveReader {
     private val zip = ZipFile.builder().setFile(file).setCharset(zipLegacyCharset).setUseUnicodeExtraFields(true).get()
     private val raw = zip.entriesInPhysicalOrder.toList()
-    val encrypted = raw.any { it.generalPurposeBit.usesEncryption() }
+    override val encrypted = raw.any { it.generalPurposeBit.usesEncryption() }
 
     override fun entries(): List<ArchiveEntry> = raw.map { e ->
         ArchiveEntry(
@@ -133,7 +143,7 @@ internal class SevenZipReader(file: File, private val password: String?) : Archi
         throw e
     }
     private val raw = sz.entries.toList()
-    val encrypted = raw.any { e -> runCatching { e.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true }.getOrDefault(false) }
+    override val encrypted = raw.any { e -> runCatching { e.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true }.getOrDefault(false) }
 
     override fun entries(): List<ArchiveEntry> = raw.filterNot { it.isAntiItem }.map { e ->
         ArchiveEntry(
@@ -197,7 +207,7 @@ internal class RarReader(file: File, password: String?) : ArchiveReader {
         archive.close()
         throw mapRar(e, password)
     }
-    val encrypted = headers.any { it.isEncrypted }
+    override val encrypted = headers.any { it.isEncrypted }
 
     private fun entryOf(h: com.github.junrar.rarfile.FileHeader) = ArchiveEntry(
         path = PathSafety.sanitize(h.fileName ?: "sem_nome"),
@@ -235,7 +245,8 @@ internal class RarReader(file: File, password: String?) : ArchiveReader {
                 c = c.cause
             }
             return when (e) {
-                is com.github.junrar.exception.WrongPasswordException -> WrongPasswordException(e)
+                // Com os nomes cifrados, o junrar usa este erro também quando nenhuma senha foi dada.
+                is com.github.junrar.exception.WrongPasswordException -> if (password.isNullOrEmpty()) PasswordRequiredException() else WrongPasswordException(e)
                 is UnsupportedRarEncryptedException -> if (password.isNullOrEmpty()) PasswordRequiredException() else WrongPasswordException(e)
                 is CrcErrorException -> if (!password.isNullOrEmpty()) WrongPasswordException(e) else CorruptArchiveException("Falha de CRC no RAR", e)
                 is MissingNextVolumeException -> CorruptArchiveException("Falta o próximo volume do RAR (.part2.rar…) na mesma pasta", e)
@@ -254,39 +265,42 @@ internal class RarReader(file: File, password: String?) : ArchiveReader {
     }
 }
 
-/** TAR puro ou dentro de gzip/bzip2/xz. */
-internal class TarReader(private val file: File, private val format: ArchiveFormat) : ArchiveReader {
-    private fun open(): TarArchiveInputStream {
+/** Formatos lidos em sequência: TAR (puro ou comprimido), CPIO e AR/DEB. */
+internal class SequentialReader(private val file: File, private val format: ArchiveFormat) : ArchiveReader {
+    private fun open(): ArchiveInputStream<*> {
         val base = file.inputStream().buffered(256 * 1024)
-        val inner: InputStream = when (format) {
-            ArchiveFormat.TAR_GZ, ArchiveFormat.TGZ -> GzipCompressorInputStream.builder().setInputStream(base).setDecompressConcatenated(true).get()
-            ArchiveFormat.TAR_BZ2 -> BZip2CompressorInputStream(base, true)
-            ArchiveFormat.TAR_XZ -> XZCompressorInputStream(base, true)
-            else -> base
+        return when (format) {
+            ArchiveFormat.CPIO -> CpioArchiveInputStream(base, "UTF-8")
+            ArchiveFormat.AR -> ArArchiveInputStream(base)
+            else -> TarArchiveInputStream(format.codec?.decode(base) ?: base, "UTF-8")
         }
-        return TarArchiveInputStream(inner, "UTF-8")
     }
 
-    override fun entries(): List<ArchiveEntry> = open().use { tar ->
-        generateSequence { tar.nextEntry }.map { e ->
-            ArchiveEntry(
-                path = PathSafety.sanitize(e.name),
-                isDirectory = e.isDirectory,
-                size = if (e.isFile) e.size else 0,
-                modified = e.modTime?.time,
-                isLink = e.isSymbolicLink || e.isLink || (!e.isFile && !e.isDirectory),
-            )
-        }.toList()
+    private fun entryOf(e: org.apache.commons.compress.archivers.ArchiveEntry): ArchiveEntry {
+        val link = when (e) {
+            is TarArchiveEntry -> e.isSymbolicLink || e.isLink || (!e.isFile && !e.isDirectory)
+            is CpioArchiveEntry -> !e.isRegularFile && !e.isDirectory
+            else -> false
+        }
+        return ArchiveEntry(
+            path = PathSafety.sanitize(e.name),
+            isDirectory = e.isDirectory,
+            size = if (e.isDirectory || link) 0 else e.size,
+            modified = e.lastModifiedDate?.time,
+            isLink = link,
+        )
+    }
+
+    override fun entries(): List<ArchiveEntry> = open().use { input ->
+        generateSequence { input.nextEntry }.map(::entryOf).toList()
     }
 
     override fun extract(sink: EntrySink) {
-        open().use { tar ->
+        open().use { input ->
             while (true) {
-                val e = tar.nextEntry ?: break
-                if (!e.isFile || e.isLink || e.isSymbolicLink) continue
-                val entry = ArchiveEntry(PathSafety.sanitize(e.name), false, e.size, modified = e.modTime?.time)
-                val out = sink.open(entry) ?: continue
-                out.use { copyStream(tar, it) }
+                val entry = entryOf(input.nextEntry ?: break)
+                if (entry.isDirectory || entry.isLink) continue
+                sink.open(entry)?.use { copyStream(input, it) }
             }
         }
     }
@@ -294,21 +308,12 @@ internal class TarReader(private val file: File, private val format: ArchiveForm
     override fun close() {}
 }
 
-/** GZ, BZ2 ou XZ de um único arquivo. */
-internal class SingleStreamReader(private val file: File, private val format: ArchiveFormat) : ArchiveReader {
-    private fun open(): InputStream {
-        val base = file.inputStream().buffered(256 * 1024)
-        return when (format) {
-            ArchiveFormat.GZ -> GzipCompressorInputStream.builder().setInputStream(base).setDecompressConcatenated(true).get()
-            ArchiveFormat.BZ2 -> BZip2CompressorInputStream(base, true)
-            else -> XZCompressorInputStream(base, true)
-        }
-    }
-
+/** GZ, BZ2, XZ, ZST… de um único arquivo. */
+internal class SingleStreamReader(private val file: File, private val codec: Codec) : ArchiveReader {
     private val entry: ArchiveEntry by lazy {
         var name = PathSafety.splitExtension(file.name).first
         var size = -1L
-        if (format == ArchiveFormat.GZ) {
+        if (codec == Codec.GZIP) {
             runCatching {
                 GzipCompressorInputStream(file.inputStream().buffered()).use { gz ->
                     gz.metaData.fileName?.takeIf { it.isNotBlank() }?.let { name = it }
@@ -334,10 +339,60 @@ internal class SingleStreamReader(private val file: File, private val format: Ar
 
     override fun extract(sink: EntrySink) {
         val out = sink.open(entry) ?: return
-        out.use { o -> open().use { copyStream(it, o) } }
+        out.use { o -> codec.decode(file.inputStream().buffered(256 * 1024)).use { copyStream(it, o) } }
     }
 
     override fun close() {}
+}
+
+internal class LhaArchiveReader(file: File) : ArchiveReader {
+    private val lha = LhaReader(file)
+
+    private fun entryOf(e: LhaEntry) =
+        ArchiveEntry(PathSafety.sanitize(e.name), e.isDirectory, e.size, e.packed, e.modified, isLink = e.isLink)
+
+    override fun entries(): List<ArchiveEntry> = lha.entries.map(::entryOf)
+
+    override fun extract(sink: EntrySink) {
+        for (e in lha.entries) {
+            if (e.isDirectory || e.isLink) continue
+            val out = sink.open(entryOf(e)) ?: continue
+            out.use { o ->
+                val input = lha.open(e)
+                val buf = ByteArray(128 * 1024)
+                var crc = 0
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    crc = LhaReader.crc16(crc, buf, 0, n)
+                    total += n
+                    o.write(buf, 0, n)
+                }
+                if (total != e.size || crc != e.crc) throw CorruptArchiveException("Falha de CRC em ${e.name}")
+            }
+        }
+    }
+
+    override fun close() = lha.close()
+}
+
+internal class DiscImageReader(file: File) : ArchiveReader {
+    private val disc = DiscImage(file)
+
+    private fun entryOf(e: DiscEntry) =
+        ArchiveEntry(PathSafety.sanitize(e.path), e.isDirectory, e.size, modified = e.modified, isLink = e.isLink)
+
+    override fun entries(): List<ArchiveEntry> = disc.entries.map(::entryOf)
+
+    override fun extract(sink: EntrySink) {
+        for (e in disc.entries) {
+            if (e.isDirectory || e.isLink) continue
+            sink.open(entryOf(e))?.use { disc.copy(e, it) }
+        }
+    }
+
+    override fun close() = disc.close()
 }
 
 internal class CabArchiveReader(file: File) : ArchiveReader {

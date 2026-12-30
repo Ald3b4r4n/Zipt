@@ -27,6 +27,9 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.swing)
+    val zstd = libs.zstd.jni.get()
+    val zstdNative = if (System.getProperty("os.name").startsWith("Windows")) "win_amd64" else "linux_amd64"
+    implementation("${zstd.module}:${zstd.version}:$zstdNative")
 }
 
 // Versão do app gerada a partir do Gradle.

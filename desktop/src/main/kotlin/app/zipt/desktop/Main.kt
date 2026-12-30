@@ -149,58 +149,63 @@ class DesktopPlatform : Platform {
     override fun ExtraSettings(state: AppState) {
         if (!Paths.isWindows) return
         var registered by remember { mutableStateOf(ExplorerMenu.isRegistered()) }
+        val scope = rememberCoroutineScope()
         Column {
             SectionTitle("Integração com o Windows")
             ZiptCard(Modifier.fillMaxWidth()) {
-                SettingRow(
-                    "Menu de contexto clássico",
-                    when {
-                        Paths.appExe == null -> "Disponível na versão instalada do Zipt."
-                        registered -> "Ativo: submenu \"Zipt\" (extrair aqui, extrair em pasta, compactar em ZIP/7Z…) e \"Enviar para > Zipt\". " +
-                            "No Windows 11 ele fica em \"Mostrar mais opções\" (Shift+F10)."
-                        else -> "Adiciona o submenu \"Zipt\" e \"Enviar para > Zipt\" ao botão direito do mouse."
-                    },
-                ) {
-                    if (registered) {
-                        OutlinedButton(onClick = {
-                            ExplorerMenu.unregister()
-                            registered = ExplorerMenu.isRegistered()
-                            state.message("Itens removidos do menu de contexto")
-                        }) { Text("Remover") }
-                    } else {
+                Column {
+                    SettingRow(
+                        "Menu de contexto clássico",
+                        when {
+                            Paths.appExe == null -> "Disponível na versão instalada do Zipt."
+                            registered -> "Ativo: submenu \"Zipt\" (extrair aqui, extrair em pasta, compactar em ZIP/7Z…) e \"Enviar para > Zipt\". " +
+                                "No Windows 11 ele fica em \"Mostrar mais opções\" (Shift+F10)."
+                            else -> "Adiciona o submenu \"Zipt\" e \"Enviar para > Zipt\" ao botão direito do mouse."
+                        },
+                    ) {
+                        if (registered) {
+                            OutlinedButton(onClick = {
+                                ExplorerMenu.unregister()
+                                registered = ExplorerMenu.isRegistered()
+                                state.message("Itens removidos do menu de contexto")
+                            }) { Text("Remover") }
+                        } else {
+                            FilledTonalButton(
+                                enabled = Paths.appExe != null,
+                                onClick = {
+                                    ExplorerMenu.register()
+                                        .onSuccess { state.message("Menu de contexto ativado") }
+                                        .onFailure { state.message("Falha ao registrar: ${it.message}", long = true) }
+                                    registered = ExplorerMenu.isRegistered()
+                                },
+                            ) { Text("Ativar") }
+                        }
+                    }
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    SettingRow(
+                        "Programa padrão para compactados",
+                        if (Paths.appExe == null) {
+                            "Disponível na versão instalada do Zipt."
+                        } else {
+                            "Abre ZIP, RAR, 7Z, TAR, GZ, CAB, ZST, LZH e outros com dois cliques. O Windows pede para você confirmar cada formato."
+                        },
+                    ) {
                         FilledTonalButton(
                             enabled = Paths.appExe != null,
                             onClick = {
-                                ExplorerMenu.register()
-                                    .onSuccess { state.message("Menu de contexto ativado") }
-                                    .onFailure { state.message("Falha ao registrar: ${it.message}", long = true) }
-                                registered = ExplorerMenu.isRegistered()
+                                val exe = Paths.appExe ?: return@FilledTonalButton
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { FileAssociations.register(exe) }
+                                        .onSuccess { FileAssociations.openDefaultAppsSettings() }
+                                        .onFailure { state.message("Falha ao registrar: ${it.message}", long = true) }
+                                }
                             },
-                        ) { Text("Ativar") }
+                        ) { Text("Tornar padrão") }
                     }
-                }
-                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                SettingRow(
-                    "Programa padrão para compactados",
-                    if (Paths.appExe == null) {
-                        "Disponível na versão instalada do Zipt."
-                    } else {
-                        "Abre .zip, .rar, .7z, .tar, .gz, .tgz, .cab, .bz2 e .xz com dois cliques. O Windows pede para você confirmar os formatos."
-                    },
-                ) {
-                    FilledTonalButton(
-                        enabled = Paths.appExe != null,
-                        onClick = {
-                            val exe = Paths.appExe ?: return@FilledTonalButton
-                            FileAssociations.register(exe)
-                                .onSuccess { FileAssociations.openDefaultAppsSettings() }
-                                .onFailure { state.message("Falha ao registrar: ${it.message}", long = true) }
-                        },
-                    ) { Text("Tornar padrão") }
-                }
-                if (Win11Menu.isWindows11) {
-                    androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    Win11MenuRow(state)
+                    if (Win11Menu.isWindows11) {
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Win11MenuRow(state)
+                    }
                 }
             }
         }

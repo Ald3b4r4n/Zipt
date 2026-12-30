@@ -22,9 +22,10 @@ object Archives {
         ArchiveFormat.ZIP -> ZipReader(file, password)
         ArchiveFormat.SEVEN_Z -> SevenZipReader(file, password)
         ArchiveFormat.RAR -> RarReader(file, password)
-        ArchiveFormat.TAR, ArchiveFormat.TAR_GZ, ArchiveFormat.TGZ, ArchiveFormat.TAR_BZ2, ArchiveFormat.TAR_XZ -> TarReader(file, format)
-        ArchiveFormat.GZ, ArchiveFormat.BZ2, ArchiveFormat.XZ -> SingleStreamReader(file, format)
         ArchiveFormat.CAB -> CabArchiveReader(file)
+        ArchiveFormat.LZH -> LhaArchiveReader(file)
+        ArchiveFormat.ISO -> DiscImageReader(file)
+        else -> if (format.multiFile) SequentialReader(file, format) else SingleStreamReader(file, format.codec!!)
     }
 
     private inline fun <T> guarded(password: String?, block: () -> T): T = try {
@@ -59,13 +60,7 @@ object Archives {
                 val existing = byPath[e.path]
                 if (existing == null || !e.isDirectory) byPath[e.path] = e
             }
-            val encrypted = when (reader) {
-                is ZipReader -> reader.encrypted
-                is SevenZipReader -> reader.encrypted
-                is RarReader -> reader.encrypted
-                else -> false
-            }
-            ArchiveListing(format, byPath.values.toList(), encrypted)
+            ArchiveListing(format, byPath.values.toList(), reader.encrypted)
         }
     }
 
@@ -213,6 +208,6 @@ object Archives {
             else -> "Arquivos"
         }
         val clean = PathSafety.sanitize(base).replace('/', '_').ifBlank { "Arquivos" }
-        return if (format == ArchiveFormat.GZ && rootNames.size == 1) "${rootNames.first()}.gz" else "$clean.${format.extension}"
+        return if (!format.multiFile && rootNames.size == 1) "${rootNames.first()}.${format.extension}" else "$clean.${format.extension}"
     }
 }
